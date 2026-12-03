@@ -16,13 +16,8 @@ internal static class ServiceConfiguration
     {
         var configuration = new Dictionary<string, ConfigurationField>(StringComparer.OrdinalIgnoreCase);
         AddFile(j2File);
-        var folder = Path.GetDirectoryName(j2File)!;
-        var filename = Path.GetFileName(j2File);
-        const string deploySuffix = ".deploy.j2";
-        var secrets = filename.EndsWith(deploySuffix, StringComparison.OrdinalIgnoreCase)
-            ? Path.Combine(folder, filename[..^deploySuffix.Length] + ".secrets.j2") : "";
-        if (!File.Exists(secrets)) secrets = Path.Combine(folder, "secrets.j2");
-        if (File.Exists(secrets)) AddFile(secrets);
+        var secrets = ServiceInputs.FindSecretsFile(j2File);
+        if (secrets is not null) AddFile(secrets);
         return configuration;
 
         void AddFile(string file)

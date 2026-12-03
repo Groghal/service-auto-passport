@@ -43,14 +43,8 @@ public static class PassportGenerator
             if (!File.Exists(options.J2File))
                 throw new FileNotFoundException("Не найден основной J2 файл.", options.J2File);
             mainVariables = J2Variables.Extract(File.ReadAllText(options.J2File!));
-            var j2Directory = Path.GetDirectoryName(Path.GetFullPath(options.J2File!))!;
-            var j2Name = Path.GetFileName(options.J2File!);
-            var baseName = j2Name.EndsWith(".deploy.j2", StringComparison.OrdinalIgnoreCase)
-                ? j2Name[..^".deploy.j2".Length] : Path.GetFileNameWithoutExtension(j2Name);
-            var namedSecretFile = Path.Combine(j2Directory, baseName + ".secrets.j2");
-            var secretFile = File.Exists(namedSecretFile)
-                ? namedSecretFile : Path.Combine(j2Directory, "secrets.j2");
-            if (File.Exists(secretFile))
+            var secretFile = ServiceInputs.FindSecretsFile(options.J2File!);
+            if (secretFile is not null)
             {
                 var secrets = File.ReadAllText(secretFile);
                 loadedSecretFile = secretFile;

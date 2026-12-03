@@ -163,8 +163,13 @@ public static class NetworkMapGenerator
                 if (value.Length == 0 || path.StartsWith("Logging.", StringComparison.OrdinalIgnoreCase) || path.StartsWith("Kestrel.", StringComparison.OrdinalIgnoreCase) ||
                     path.StartsWith("Urls", StringComparison.OrdinalIgnoreCase)) continue;
                 var leaf = Regex.Replace(path, @"\.\d+$", "").Split('.').Last();
-                if (Sensitive.IsMatch(leaf) || leaf.Equals("VirtualHost", StringComparison.OrdinalIgnoreCase) || value.StartsWith("/")) continue;
-                var isDb = path.StartsWith("ConnectionStrings.", StringComparison.OrdinalIgnoreCase) || leaf.EndsWith("ConnectionString", StringComparison.OrdinalIgnoreCase);
+                if (leaf.Equals("VirtualHost", StringComparison.OrdinalIgnoreCase) || value.StartsWith("/")) continue;
+                var parsedDatabase = TryDatabase(value, out var dbHost, out var dbPort);
+                var databaseKey = path.Split('.').Any(part =>
+                    part.Equals("ConnectionStrings", StringComparison.OrdinalIgnoreCase)) ||
+                    leaf.EndsWith("ConnectionString", StringComparison.OrdinalIgnoreCase);
+                if (Sensitive.IsMatch(leaf) && !databaseKey) continue;
+                var isDb = parsedDatabase || databaseKey;
                 if (!isDb && !EndpointName.IsMatch(leaf)) continue;
                 if (!Placeholder.IsMatch(value)) continue;
                 var host = value;
@@ -172,7 +177,7 @@ public static class NetworkMapGenerator
                 var protocol = Guess(path, value, config);
                 if (isDb)
                 {
-                    if (TryDatabase(value, out var dbHost, out var dbPort)) { host = dbHost; port = dbPort; }
+                    if (parsedDatabase) { host = dbHost; port = dbPort; }
                     else if (J2Variables.Extract(value).Count != 1) { diagnostics.Add(service.Label + ": " + path + " — формат строки подключения не распознан."); continue; }
                 }
                 else
@@ -321,7 +326,7 @@ public static class NetworkMapGenerator
         if (path.Contains("Rmq", StringComparison.OrdinalIgnoreCase) || path.Contains("Rabbit", StringComparison.OrdinalIgnoreCase)) return "AMQP";
         if (path.Contains("Redis", StringComparison.OrdinalIgnoreCase)) return "Redis";
         if (path.Contains("Smtp", StringComparison.OrdinalIgnoreCase)) return "SMTP";
-        if (value.Contains("Host=", StringComparison.OrdinalIgnoreCase) && path.StartsWith("ConnectionStrings.")) return "PostgreSQL";
+        if (TryDatabase(value, out _, out _) && Regex.IsMatch(value, @"(?:^|;)\s*Host\s*=", RegexOptions.IgnoreCase)) return "PostgreSQL";
         return "Unknown";
     }
     private static string NormalizeEndpointValue(string value)

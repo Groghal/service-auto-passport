@@ -363,6 +363,58 @@ public sealed class NetworkTests : IDisposable
         Assert.Empty(analysis.Diagnostics);
     }
 
+    [Theory]
+    [InlineData("ConnectionStrings__PasswordDb")]
+    [InlineData("Service__ConnectionStrings__Main")]
+    [InlineData("Database__Main")]
+    public void BasicAnalysisFindsDatabaseStringsUnderServiceSpecificKeys(string key)
+    {
+        Write("params/application.yml", "DB_PRO_PLATFORM_HOST: database\nDB_PRO_PLATFORM_PORT: 5432\n");
+        var main = Write("A/appsettings.deploy.j2", "{}");
+        Write("A/appsettings.secrets.j2",
+            key + ": 'Host={{ DB_PRO_PLATFORM_HOST }};Port={{ DB_PRO_PLATFORM_PORT }};Database={{ DB_PRO_PLATFORM_DATABASE }};User ID={{ DB_PRO_PLATFORM_USER }};Password={{ DB_PRO_PLATFORM_PASSWORD }};{{ DB_PRO_PLATFORM_SETTINGS }}'\n");
+        var settings = new NetworkMapSettings
+        {
+            Environments = new() { "prod" },
+            Services = new() { new() { J2File = main, Label = "A", YamlService = "a" } }
+        };
+        var analysis = NetworkMapGenerator.Analyze(Path.Combine(_root, "params"), settings);
+        var connection = Assert.Single(analysis.Connections);
+        Assert.Equal("database:5432", connection.Endpoints["prod"]);
+        Assert.Equal("PostgreSQL", connection.Choice.Protocol);
+        var table = NetworkMapGenerator.RenderTable(NetworkTableTemplates.BasicHtml, analysis).HtmlFragment;
+        Assert.Contains("database:5432", table);
+        Assert.DoesNotContain("DB_PRO_PLATFORM_PASSWORD", table);
+        Assert.DoesNotContain("DB_PRO_PLATFORM_USER", table);
+    }
+
+    [Theory]
+    [InlineData("appsettings.deploy.j2")]
+    [InlineData("appsettings.j2")]
+    public void PairedSecretsSupplyDatabaseAndUrlConnections(string filename)
+    {
+        Write("params/application.yml", "DB_HOST: database\nDB_PORT: 5432\nPRIVATE_API_URL: https://private.example\n");
+        var main = Write("A/" + filename, "{\"ConnectionStrings\":{\"AppDB\":\"\"}}");
+        Write("A/appsettings.secrets.j2", """
+            ConnectionStrings__AppDB: Host={{ DB_HOST }};Port={{ DB_PORT }};Database={{ DB_NAME }};User ID={{ DB_USER }};Password={{ DB_PASSWORD }};{{ DB_SETTINGS }}
+            Private__Url: '{{ PRIVATE_API_URL }}'
+            """);
+        var settings = new NetworkMapSettings
+        {
+            Environments = new() { "prod" },
+            Services = new() { new() { J2File = main, Label = "A", YamlService = "a" } }
+        };
+        var analysis = NetworkMapGenerator.Analyze(Path.Combine(_root, "params"), settings);
+        Assert.Equal(2, analysis.Connections.Count);
+        Assert.Equal("database:5432", analysis.Connections.Single(c => c.Path == "ConnectionStrings.AppDB").Endpoints["prod"]);
+        var diagram = NetworkMapGenerator.CreateDiagram(analysis);
+        var table = NetworkMapGenerator.RenderTable(NetworkTableTemplates.BasicHtml, analysis).HtmlFragment;
+        Assert.Contains("DB_HOST", table);
+        Assert.Contains("PRIVATE_API_URL", table);
+        Assert.Contains("5432", diagram);
+        Assert.DoesNotContain("DB_PASSWORD", diagram + table);
+    }
+
     [Fact]
     public void EveryEnvironmentUsesIndependentFourLayerPrecedence()
     {

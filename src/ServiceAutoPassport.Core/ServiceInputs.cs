@@ -4,6 +4,18 @@ namespace ServiceAutoPassport.Core;
 
 public static class ServiceInputs
 {
+    internal static string? FindSecretsFile(string j2File)
+    {
+        var folder = Path.GetDirectoryName(Path.GetFullPath(j2File))!;
+        var filename = Path.GetFileName(j2File);
+        var baseName = filename.EndsWith(".deploy.j2", StringComparison.OrdinalIgnoreCase)
+            ? filename[..^".deploy.j2".Length] : Path.GetFileNameWithoutExtension(filename);
+        var paired = Path.Combine(folder, baseName + ".secrets.j2");
+        if (File.Exists(paired)) return paired;
+        var fallback = Path.Combine(folder, "secrets.j2");
+        return File.Exists(fallback) ? fallback : null;
+    }
+
     public static IReadOnlyList<string> FindDomainApiVariables(string appParamsRoot, string service) =>
         YamlConfiguration.Load(appParamsRoot, service).Values.Keys
             .OrderBy(name => name, StringComparer.Ordinal).ToArray();
